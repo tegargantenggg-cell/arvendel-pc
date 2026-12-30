@@ -1,0 +1,37 @@
+name: Build PC Arvendel 4 Akun
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Susun package.json
+        shell: bash
+        run: |
+          cat > package.json <<'J'
+          {
+            "name": "arvendel-4akun",
+            "productName": "Arvendel 4 Akun",
+            "version": "1.0.0",
+            "main": "main.js",
+            "devDependencies": { "electron": "^33.0.0", "electron-builder": "^25.1.8" },
+            "build": {
+              "appId": "com.cain.arvendel.pc",
+              "files": ["main.js", "preload.js", "dash.html", "bot.js", "package.json"],
+              "win": { "target": "portable" },
+              "portable": { "artifactName": "Arvendel-4-Akun.exe" }
+            }
+          }
+          J
+      - run: npm install
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arvendel-pc
+          path: dist/Arvendel-4-Akun.exe
+          
