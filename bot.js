@@ -1,7 +1,8 @@
 // ===== Arvendel bot (disisipkan ke dalam game.js, akun __ACC__) =====
 ;(()=>{const ACC=__ACC__,KEY='arv_bot_'+ACC,PRICE=50;
-const C={fishing:false,city:false,autobuy:true,min:5,qty:30,spot:null,catches:0};
+const C={fishing:false,city:false,autobuy:true,min:0,qty:30,spot:null,catches:0,ver:0};
 try{Object.assign(C,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+if(C.ver<2){C.ver=2;C.min=0} // skema baru: baru pergi kalau umpan habis
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(C))}catch(e){}window.__botOn=C.fishing||C.city};
 let status='Memuat / belum login',note='';
 const S={buying:false,pending:0,wait:0,buyBlock:0,cross:false,zone:-1,key:'',nudge:0,nx:0,ny:0,last:null,still:0,bite:-1,fail:0,dead:0};
@@ -10,6 +11,7 @@ const ready=()=>MAIN&&MAIN.started&&MAIN.player&&G&&G.s&&!G.s.$is_empty()&&!MAIN
 const bait=()=>G.$count(G.BAIT);
 const silver=()=>G.s.$get('silver',0)|0;
 const zid=()=>MAIN.zone.$get('id')|0;
+const fishCount=()=>{let n=0;for(const it of G.s.$get('bag')){const k=G.$kind(it[0]);if(k==='ikan'||k==='ikan_emas')n+=it[1]}return n};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 function walk(t,d){const p=MAIN.player,key=Math.round(t.x/20)+','+Math.round(t.y/20)+','+zid();
@@ -32,18 +34,24 @@ function travel(z,t,near,d){const p=MAIN.player,cur=zid();
  if(dist(p.position,t)<=near)return true;
  walk(t,d);return false}
 
-function buy(d){const home=G.$home();status='Ke kota beli umpan';
- let npc=null;if(zid()===home){for(const n of MAIN.npcs){const a=n.m.get('act');if(a==='fish'){npc=n;break}if(a==='market')npc=n}}
+// umpan habis: ke Nelayan (Fisherman Kai) -> jual semua ikan -> beli umpan di situ juga (tidak pakai market)
+function endTrip(t){S.buying=false;S.sold=false;if(t){S.buyBlock=Date.now()+60000;log(t)}}
+function op(name,args,fail){S.wait=1.5;S.pending=Date.now();
+ if(!NetLink.$op(name,args,r=>{S.pending=0;S.wait=1.5;const e=String(r.$get('e',''));if(e)endTrip(fail+': '+e)}))S.pending=0}
+
+function trip(d){const home=G.$home();status='Jalan ke Fisherman';
  if(zid()!==home){travel(home,{x:2200,y:1810},60,d);return}
- const at=npc?{x:npc.m.get('pos').x,y:npc.m.get('pos').y+34}:{x:2200,y:1810};
- if(!travel(home,at,70,d))return;
- status='Membeli umpan';
+ let npc=null;for(const n of MAIN.npcs)if(n.m.get('act')==='fish'){npc=n;break}
+ if(!npc){status='Fisherman tidak ditemukan di kota';return}
+ if(!travel(home,{x:npc.m.get('pos').x,y:npc.m.get('pos').y+34},70,d))return;
  if(S.pending){if(Date.now()-S.pending>8000)S.pending=0;return}
  if((S.wait-=d)>0)return;
+ if(!S.sold){S.sold=true;const f=fishCount();
+  if(f>0){status='Menjual '+f+' ikan';log('Jual '+f+' ikan');op('fishsell',[],'Gagal jual');return}}
+ status='Membeli umpan';
  const need=C.qty-bait(),n=Math.min(need>=10?10:1,Math.floor(silver()/PRICE),need);
- if(n<=0){S.buying=false;if(need>0){S.buyBlock=Date.now()+60000;log('Silver kurang untuk umpan')}return}
- S.wait=1.2;S.pending=Date.now();
- if(!NetLink.$op('buy',[G.BAIT,n],r=>{S.pending=0;const e=String(r.$get('e',''));if(e){S.buying=false;S.buyBlock=Date.now()+60000;log('Gagal beli: '+e)}}))S.pending=0}
+ if(n<=0){endTrip(need>0&&bait()<1?'Silver kurang untuk umpan':'');return}
+ op('buy',[G.BAIT,n],'Gagal beli')}
 
 function fishStep(d){const f=MAIN.fish,st=f.m.get('st');
  if(st==='bite'){if(S.bite<0)S.bite=.3+Math.random()*.6;if((S.bite-=d)<=0){S.bite=-1;MAIN.$fish_press()}status='Ikan menggigit!'}
@@ -54,6 +62,10 @@ function fishStep(d){const f=MAIN.fish,st=f.m.get('st');
 function step(d){
  if(!ready()){status=ACCT.dead?'Sesi berakhir, muat ulang':'Menyambung ke server';return}
  const p=MAIN.player;
+ // verifikasi pemain dari game: bot berhenti total, hanya pemain yang boleh mengisinya
+ const cek=document.getElementById('cek');
+ if(cek&&!cek.hidden){status='CEK PEMAIN muncul, isi sendiri di layar game';if(!S.cek){S.cek=true;log('Cek pemain muncul, bot berhenti')}return}
+ S.cek=false;
  if(p.dead){status='Tumbang';if(C.fishing||C.city){S.dead+=d;if(S.dead>5){S.dead=0;MAIN.hud.$revive(-1);log('Hidup lagi di kota')}}return}
  S.dead=0;
  if(!C.fishing&&!C.city){status='Siap (bot mati)';return}
@@ -62,7 +74,8 @@ function step(d){
  if(!MAIN.fish.$is_empty()){if(C.city){MAIN.$end_fish('');return}fishStep(d);return}
  if(C.city){status='Jalan ke kota';if(travel(G.$home(),{x:2200,y:1810},80,d)){C.city=false;save();log('Sudah sampai kota')}return}
  const b=bait();
- if(C.autobuy){if(b<=C.min&&silver()>=PRICE&&Date.now()>S.buyBlock)S.buying=true;if(b>=C.qty)S.buying=false;if(S.buying){buy(d);return}}
+ if(C.autobuy){if(!S.buying&&b<=C.min&&Date.now()>S.buyBlock&&(silver()>=PRICE||fishCount()>0)){S.buying=true;S.sold=false;S.wait=1}
+  if(S.buying){trip(d);return}}
  else S.buying=false;
  if(b<1){status=silver()<PRICE?'Umpan habis, silver kurang':'Umpan habis';return}
  const s=C.spot;if(!s){status='Belum set titik mancing';return}
@@ -77,11 +90,13 @@ function step(d){
 function hook(){if(!MAIN||MAIN.__hooked)return;MAIN.__hooked=true;
  const proc=MAIN.$_process.bind(MAIN);
  MAIN.$_process=d=>{try{step(Math.min(d,.05))}catch(e){log('Error: '+e.message)}proc(d)};
+ const end=MAIN.$end_fish.bind(MAIN);
+ MAIN.$end_fish=m=>{if(m)log('Game: '+m);end(m)};
  const got=MAIN.$catch_fish.bind(MAIN);
  MAIN.$catch_fish=()=>{C.catches++;save();got()}}
 
 window.__bot={cmd(c,v){
- if(c==='fish'){C.fishing=!C.fishing;C.city=false;S.buying=false;S.buyBlock=0;S.wait=0;if(!C.fishing&&ready()&&!MAIN.fish.$is_empty())MAIN.$end_fish('')}
+ if(c==='fish'){C.fishing=!C.fishing;C.city=false;S.buying=false;S.sold=false;S.buyBlock=0;S.wait=0;if(!C.fishing&&ready()&&!MAIN.fish.$is_empty())MAIN.$end_fish('')}
  else if(c==='city'){C.city=!C.city;if(C.city)C.fishing=false;S.buying=false}
  else if(c==='spot'){if(!ready())return log('Belum masuk game');const w=MAIN.$near_water();
   if(!w)return log('Tidak ada air dekat sini, maju ke tepi sungai');
@@ -96,7 +111,7 @@ setInterval(()=>{try{
  window.__nodraw=window.AndroidBot?AndroidBot.nodraw():false;
  hook();
  const r={status,note,fishing:C.fishing,city:C.city,autobuy:C.autobuy,min:C.min,qty:C.qty,catches:C.catches,spot:!!C.spot,nick:ACCT.nick||''};
- if(ready()){r.zone=String(MAIN.zone.$get('name'));r.silver=silver();r.bait=bait();let n=0;for(const it of G.s.$get('bag')){const k=G.$kind(it[0]);if(k==='ikan'||k==='ikan_emas')n+=it[1]}r.fish=n}
+ if(ready()){r.zone=String(MAIN.zone.$get('name'));r.silver=silver();r.bait=bait();r.fish=fishCount()}
  else r.status=ACCT.dead?'Sesi berakhir, muat ulang':'Memuat / belum login';
  window.AndroidBot&&AndroidBot.report(JSON.stringify(r))}catch(e){}},700);
 })();
