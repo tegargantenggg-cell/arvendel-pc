@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;background:#12151c;color:#e8e6df;font:13px "Segoe UI",sans-serif;user-select:none}
+.bar{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:8px}
+.c{background:#1c212c;border:1px solid #2a3142;border-radius:8px;padding:9px}
+.c.sel{border-color:#ffd84a}
+h3{margin:0;font-size:14px;color:#ffd84a}
+.s{color:#8ee6a0;font-weight:600;margin:2px 0}
+.t{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;color:#c9cfdd}
+.n{color:#9aa3b5;min-height:18px;margin:3px 0}
+button{background:#2d3548;color:#fff;border:0;border-radius:5px;padding:6px 9px;cursor:pointer;font:inherit}
+button:hover{filter:brightness(1.25)}
+button.on{background:#1f8f4e}
+input{width:58px;background:#0d1016;color:#fff;border:1px solid #39425a;border-radius:5px;padding:4px}
+</style>
+<div class="bar" id="views"></div>
+<div class="bar"><button onclick="Dash.send('openall')">Buka semua</button><button onclick="all('fishing',true)">Mancing semua</button><button onclick="all('fishing',false)">Stop semua</button></div>
+<div class="g" id="g"></div>
+<script>
+const $=id=>document.getElementById(id);let last={status:[],view:0,open:[]};
+const VIEWS=[[0,'Akun 1'],[1,'Akun 2'],[2,'Akun 3'],[3,'Akun 4'],['grid','Grid 2x2'],['off','Hemat CPU']];
+VIEWS.forEach(([v,label],k)=>{const b=document.createElement('button');b.id='v'+k;b.textContent=label;b.onclick=()=>Dash.send('view',v);$('views').append(b)});
+for(let i=0;i<4;i++){$('g').insertAdjacentHTML('beforeend',`<div class="c" id="k${i}"><h3 id="h${i}">Akun ${i+1}</h3>
+<div class="s" id="s${i}">Belum dibuka</div><div class="t" id="i${i}"></div><div class="n" id="n${i}"></div>
+<div class="bar"><button id="f${i}" onclick="cmd(${i},'fish')">Auto Mancing</button><button id="c${i}" onclick="cmd(${i},'city')">Ke Kota</button><button onclick="cmd(${i},'spot')">Set Titik</button><button id="b${i}" onclick="cmd(${i},'autobuy')">Auto Beli Umpan</button></div>
+<div class="bar">Beli kalau sisa <input type="number" id="m${i}" value="5" onchange="cmd(${i},'min',this.value)"> isi sampai <input type="number" id="q${i}" value="30" onchange="cmd(${i},'qty',this.value)"></div>
+<div class="bar"><button onclick="Dash.send('view',${i})">Lihat</button><button onclick="Dash.send('reload',${i})">Muat ulang</button><button onclick="Dash.send('close',${i})">Tutup</button></div></div>`)}
+function cmd(i,c,v){Dash.send('cmd',i,c,String(v||''))}
+function all(key,on){last.status.forEach((r,i)=>{if(last.open[i]&&r[key]!==undefined&&r[key]!==on)cmd(i,'fish')})}
+Dash.onState(st=>{last=st;
+VIEWS.forEach(([v],k)=>$('v'+k).className=st.view===v?'on':'');
+st.status.forEach((r,i)=>{
+$('k'+i).className=st.view===i?'c sel':'c';
+$('h'+i).textContent='Akun '+(i+1)+(r.nick?' - '+r.nick:'');
+$('s'+i).textContent=st.open[i]?(r.status||'Memuat...'):'Belum dibuka';
+$('n'+i).textContent=r.note||'';
+const info=r.zone?[['Peta',r.zone],['Silver',r.silver],['Umpan',r.bait],['Ikan di tas',r.fish],['Tangkapan',r.catches],['Titik',r.spot?'tersimpan':'belum']]:[];
+$('i'+i).replaceChildren(...info.map(([a,b])=>{const d=document.createElement('div');d.textContent=a+': '+b;return d}));
+$('f'+i).className=r.fishing?'on':'';$('c'+i).className=r.city?'on':'';$('b'+i).className=r.autobuy?'on':'';
+for(const [k,v] of [['m',r.min],['q',r.qty]]){const e=$(k+i);if(v!==undefined&&document.activeElement!==e)e.value=v}})});
+</script>
