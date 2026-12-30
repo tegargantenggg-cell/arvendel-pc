@@ -4,7 +4,7 @@ const C={fishing:false,city:false,autobuy:true,min:0,qty:30,spot:null,catches:0,
 try{Object.assign(C,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 if(C.ver<2){C.ver=2;C.min=0} // skema baru: baru pergi kalau umpan habis
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(C))}catch(e){}window.__botOn=C.fishing||C.city};
-let status='Memuat / belum login',note='';
+let status='Memuat / belum login',note='',fails=0;
 const S={buying:false,pending:0,wait:0,buyBlock:0,cross:false,zone:-1,key:'',nudge:0,nx:0,ny:0,last:null,still:0,bite:-1,fail:0,dead:0};
 const log=t=>{note=new Date().toTimeString().slice(0,5)+' '+t};
 const ready=()=>MAIN&&MAIN.started&&MAIN.player&&G&&G.s&&!G.s.$is_empty()&&!MAIN.zone.$is_empty()&&NetLink.ok()&&NetLink.net&&NetLink.net.mode==='join';
@@ -91,9 +91,21 @@ function hook(){if(!MAIN||MAIN.__hooked)return;MAIN.__hooked=true;
  const proc=MAIN.$_process.bind(MAIN);
  MAIN.$_process=d=>{try{step(Math.min(d,.05))}catch(e){log('Error: '+e.message)}proc(d)};
  const end=MAIN.$end_fish.bind(MAIN);
- MAIN.$end_fish=m=>{if(m)log('Game: '+m);end(m)};
+ MAIN.$end_fish=m=>{if(m){fails++;log('Game: '+m)}end(m)};
  const got=MAIN.$catch_fish.bind(MAIN);
  MAIN.$catch_fish=()=>{C.catches++;save();got()}}
+
+// jam game mengikuti waktu asli: tanpa ini 30 detik bisa jadi menitan saat layar jarang diperbarui
+let rafAt=performance.now(),bgAt=0,gameT=0,realT=performance.now(),speed=100;
+function run(sec,draw){while(sec>.05){NetLink.late=sec*1000;tickAll(.05,true);gameT+=.05;sec-=.05}NetLink.late=0;tickAll(sec,!draw);gameT+=sec}
+frame=function(t){requestAnimationFrame(frame);rafAt=performance.now();if(document.hidden)return;
+ const mf=window.__nodraw?20:Engine.max_fps;if(mf){if(t<nextT-2)return;nextT=Math.max(nextT+1000/mf,t)}
+ if(!last)last=t;const sec=Math.max(0,Math.min((t-last)/1000,window.__botOn?1:.25));last=t;run(sec,true)};
+// cadangan: kalau layar berhenti diperbarui sama sekali, pewaktu ini yang menjalankan game
+if(bgw)bgw.onmessage=()=>{const now=performance.now();
+ if(!MAIN||!window.READY||!(window.__botOn||(document.hidden&&MAIN.auto_on))||(!document.hidden&&now-rafAt<500)){bgAt=0;return}
+ const sec=bgAt?Math.min((now-bgAt)/1000,1):.1;bgAt=now;last=0;run(sec,false)};
+setInterval(()=>{const now=performance.now();speed=Math.min(100,Math.round(gameT/((now-realT)/1000)*100));gameT=0;realT=now},5000);
 
 window.__bot={cmd(c,v){
  if(c==='fish'){C.fishing=!C.fishing;C.city=false;S.buying=false;S.sold=false;S.buyBlock=0;S.wait=0;if(!C.fishing&&ready()&&!MAIN.fish.$is_empty())MAIN.$end_fish('')}
@@ -110,7 +122,8 @@ save();
 setInterval(()=>{try{
  window.__nodraw=window.AndroidBot?AndroidBot.nodraw():false;
  hook();
- const r={status,note,fishing:C.fishing,city:C.city,autobuy:C.autobuy,min:C.min,qty:C.qty,catches:C.catches,spot:!!C.spot,nick:ACCT.nick||''};
+ const info=C.fishing?' | gagal '+fails+' | kecepatan '+speed+'%':'';
+ const r={status:status+info,note,fishing:C.fishing,city:C.city,autobuy:C.autobuy,min:C.min,qty:C.qty,catches:C.catches,spot:!!C.spot,nick:ACCT.nick||''};
  if(ready()){r.zone=String(MAIN.zone.$get('name'));r.silver=silver();r.bait=bait();r.fish=fishCount()}
  else r.status=ACCT.dead?'Sesi berakhir, muat ulang':'Memuat / belum login';
  window.AndroidBot&&AndroidBot.report(JSON.stringify(r))}catch(e){}},700);
