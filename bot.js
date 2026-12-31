@@ -96,15 +96,17 @@ function hook(){if(!MAIN||MAIN.__hooked)return;MAIN.__hooked=true;
  MAIN.$catch_fish=()=>{C.catches++;save();got()}}
 
 // jam game mengikuti waktu asli: tanpa ini 30 detik bisa jadi menitan saat layar jarang diperbarui
-let rafAt=performance.now(),bgAt=0,gameT=0,realT=performance.now(),speed=100;
-function run(sec,draw){while(sec>.05){NetLink.late=sec*1000;tickAll(.05,true);gameT+=.05;sec-=.05}NetLink.late=0;tickAll(sec,!draw);gameT+=sec}
-frame=function(t){requestAnimationFrame(frame);rafAt=performance.now();if(document.hidden)return;
+// satu jam bersama untuk layar dan pewaktu cadangan, jadi tidak ada waktu yang hilang atau terhitung dua kali
+let lastRun=0,gameT=0,realT=performance.now(),speed=100;
+function advance(draw){const now=performance.now(),sec=lastRun?Math.max(0,Math.min((now-lastRun)/1000,window.__botOn||document.hidden?1:.25)):.016;lastRun=now;
+ let left=sec;while(left>.05){NetLink.late=left*1000;tickAll(.05,true);left-=.05}NetLink.late=0;tickAll(left,!draw);gameT+=sec}
+frame=function(t){requestAnimationFrame(frame);if(document.hidden)return;
  const mf=window.__nodraw?20:Engine.max_fps;if(mf){if(t<nextT-2)return;nextT=Math.max(nextT+1000/mf,t)}
- if(!last)last=t;const sec=Math.max(0,Math.min((t-last)/1000,window.__botOn?1:.25));last=t;run(sec,true)};
-// cadangan: kalau layar berhenti diperbarui sama sekali, pewaktu ini yang menjalankan game
-if(bgw)bgw.onmessage=()=>{const now=performance.now();
- if(!MAIN||!window.READY||!(window.__botOn||(document.hidden&&MAIN.auto_on))||(!document.hidden&&now-rafAt<500)){bgAt=0;return}
- const sec=bgAt?Math.min((now-bgAt)/1000,1):.1;bgAt=now;last=0;run(sec,false)};
+ advance(true)};
+// cadangan: kalau layar jarang atau berhenti diperbarui, pewaktu ini yang menjalankan game
+if(bgw)bgw.onmessage=()=>{
+ if(!MAIN||!window.READY||!(window.__botOn||(document.hidden&&MAIN.auto_on)))return;
+ if(performance.now()-lastRun>=90)advance(false)};
 setInterval(()=>{const now=performance.now();speed=Math.min(100,Math.round(gameT/((now-realT)/1000)*100));gameT=0;realT=now},5000);
 
 window.__bot={cmd(c,v){
